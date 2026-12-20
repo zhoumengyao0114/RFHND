@@ -61,10 +61,10 @@ class RFHND(nn.Module):
         # Aggregate messages back to nodes
         H_out = scatter(H_msg[self.edge_index[1]], self.edge_index[0], dim=0, reduce="mean")
 
-        if self.damping:
-            norm = torch.norm(H_out, p=2, dim=1, keepdim=True) + 1e-8
-            H_out = H_out / norm
-        H_out = H_out
+        # if self.damping:
+        #     norm = torch.norm(H_out, p=2, dim=1, keepdim=True) + 1e-8
+        #     H_out = H_out / norm
+        # H_out = H_out
         return H_out
 
 
