@@ -20,7 +20,7 @@ class RFHND(nn.Module):
         self.damping = args.damping
         self.edgenet = args.edgenet
         if self.edgenet:
-            self.mlp_1 = MLP( 2*args.num_hid, args.num_hid, args.num_hid, 2, args.dropout)
+            self.mlp_1 = MLP(args.num_hid, args.num_hid, args.num_hid, 2, args.dropout)
             if args.channel_curv: 
                 self.mlp_2 = MLP( args.num_hid, args.num_hid, args.num_hid, 2, args.dropout)
             else:
@@ -69,22 +69,16 @@ class RFHND(nn.Module):
 
 
     def curvature_edges(self, H, edge_index):
-        node_ids = edge_index[0]  
-        edge_ids = edge_index[1]  
-    # Step 1: hyperedge-level aggregated embeddings (node->edge)
-        H_e = scatter(H[node_ids], edge_ids, dim=0, reduce="mean")  
-    # Step 2: incidence-level input (concat edge->node twice for symmetry)
-        edge_node_features = torch.cat([(H[node_ids]), (H_e[edge_ids])], dim=1)
-        inc_in = scatter(edge_node_features, edge_ids , dim=0, reduce='mean')
-        # inc_in = torch.cat((H_e, H_e), dim=1)  
-    # Step 3: MLP_1 on incidence features, aggregate to node-level
-        hid_inc = F.gelu(self.mlp_1(inc_in))                      
-        hid_node = scatter(hid_inc[edge_ids], node_ids, dim=0, reduce="mean") 
-    # Step 4: node->edge aggregation
-        hid_edge= scatter(hid_node[node_ids], edge_ids, dim=0, reduce="mean")  
-    # Step 5: MLP_2 to get curvature scores per-incidence
-        curv = self.mlp_2(hid_edge)  
-        return  curv 
+        node_ids, edge_ids = edge_index
+
+        # Encode each hyperedge directly from its members' mean features.
+        H_e = scatter(H[node_ids], edge_ids, dim=0, reduce="mean")
+        H_e = F.gelu(self.mlp_1(H_e))
+
+        # Exchange information through shared nodes, then predict coefficients.
+        hid_node = scatter(H_e[edge_ids], node_ids, dim=0, reduce="mean")
+        hid_edge = scatter(hid_node[node_ids], edge_ids, dim=0, reduce="mean")
+        return self.mlp_2(hid_edge)
 
 
     def hyperedge_curvature_weighted_sum(self, H, edge_index,node_i,node_j,edge_pair, curv, deg):
